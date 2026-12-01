@@ -5,7 +5,7 @@ Taskfile configuration for cloning, building, running, exporting, and importing 
 ## Prerequisites
 
 - **Git**
-- **Node.js** (v24 recommended)
+- **nvm** (used to install and select Node.js v24 without changing the system version)
 - **pnpm** (>= 10)
 - **task** ([go-task](https://taskfile.dev/))
 - **tar**
@@ -15,6 +15,9 @@ Check if required tools are installed:
 ```bash
 task check-prereqs
 ```
+
+`task build` and `task run` also require Node.js 24.x.
+They install and select it through `nvm` automatically.
 
 If `pnpm` is missing, you can install it via:
 
@@ -41,7 +44,7 @@ task check-prereqs
 ```
 
 ### 2. Clone Open Design
-Clone the repository into `TARGET_DIR` (default: `./build/open-design`):
+Clone the repository into `TARGET_DIR` (default: `./build/open-design`), fetch tags, and create the local `open-design-v0.15.0` branch from its matching tag:
 
 ```bash
 task clone
@@ -87,6 +90,7 @@ Tasks accept variables to customize directory locations and behavior:
 | `SOURCE_DIR` | Local directory containing `.od` session data for export | `./open-design` (falls back to `$HOME/.od`) |
 | `EXPORT_PATH` | File path for the session export archive | `./open-design-sessions.tar.gz` |
 | `APP` | Target application for `task run` | `""` (or `"web"` in headless environments) |
+| `OPEN_DESIGN_REF` | Open Design tag or branch cloned by `task clone` | `open-design-v0.15.0` |
 
 ### Custom Variable Examples
 

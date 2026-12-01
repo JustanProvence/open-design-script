@@ -3,10 +3,10 @@ version: '3'
 vars:
   REPO_URL: 'https://github.com/nexu-io/open-design.git'
   PNPM_VERSION: '10.33.2'
+  OPEN_DESIGN_REF: 'open-design-v0.15.0'
   TARGET_DIR: '{{.TARGET_DIR | default "./build/open-design"}}'
   SOURCE_DIR: '{{.SOURCE_DIR | default "./build/open-design"}}'
   EXPORT_PATH: '{{.EXPORT_PATH | default "./open-design-sessions.tar.gz"}}'
-  OD_VERSION: 7af539b89c981b23c74f1af78b38d351f56540f8
 
 tasks:
   default:
@@ -75,10 +75,11 @@ tasks:
           echo "Error: $MISSING prerequisite(s) missing." >&2
           exit 1
         fi
+
         echo "[task check-prereqs] All prerequisites satisfied."
 
   clone:
-    desc: "Clone the open-design repository into TARGET_DIR"
+    desc: "Clone open-design-v0.15.0 into TARGET_DIR"
     deps: [check-prereqs]
     cmds:
       - |
@@ -87,9 +88,9 @@ tasks:
         else
           echo "[task clone] Cloning {{.REPO_URL}} into {{.TARGET_DIR}}..."
           mkdir -p "$(dirname "{{.TARGET_DIR}}")"
-          git clone {{.REPO_URL}} "{{.TARGET_DIR}}"
-          cd "{{.TARGET_DIR}}"
-          git checkout "{{.OD_VERSION}}"
+          git clone --depth 1 {{.REPO_URL}} "{{.TARGET_DIR}}"
+          git -C "{{.TARGET_DIR}}" fetch --tags
+          git -C "{{.TARGET_DIR}}" switch -c "{{.OPEN_DESIGN_REF}}" "refs/tags/{{.OPEN_DESIGN_REF}}"
           echo "[task clone] Clone completed successfully."
         fi
 
@@ -109,8 +110,17 @@ tasks:
     dir: '{{.TARGET_DIR}}'
     cmds:
       - |
+        NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+        if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+          echo "Error: nvm is required to use Open Design's project-local Node.js 24 runtime." >&2
+          exit 1
+        fi
+        . "$NVM_DIR/nvm.sh"
+        nvm install 24
+        nvm use 24
+        corepack enable
         echo "[task build] Building open-design inside {{.TARGET_DIR}}..."
-        pnpm install
+        corepack pnpm install
         if [ -f "apps/desktop/node_modules/electron/install.js" ]; then
           (cd apps/desktop && node node_modules/electron/install.js) || true
         fi
@@ -121,15 +131,25 @@ tasks:
 
   run:
     desc: "Run open-design inside TARGET_DIR"
+    deps: [check-prereqs]
     dir: '{{.TARGET_DIR}}'
     cmds:
       - |
+        NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+        if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+          echo "Error: nvm is required to use Open Design's project-local Node.js 24 runtime." >&2
+          exit 1
+        fi
+        . "$NVM_DIR/nvm.sh"
+        nvm install 24
+        nvm use 24
+        corepack enable
         echo "[task run] Starting open-design inside {{.TARGET_DIR}}..."
         if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-          pnpm tools-dev {{.APP | default ""}} --web-port 40123 --daemon-port 40124
+          corepack pnpm tools-dev {{.APP | default ""}} --web-port 40123 --daemon-port 40124
         else
           echo "[task run] No display server detected (headless mode). Running daemon + web..."
-          pnpm tools-dev run {{.APP | default "web"}} --web-port 40123 --daemon-port 40124
+          corepack pnpm tools-dev run {{.APP | default "web"}} --web-port 40123 --daemon-port 40124
         fi
 
   export:
