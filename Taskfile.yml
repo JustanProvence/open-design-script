@@ -3,7 +3,7 @@ version: '3'
 vars:
   REPO_URL: 'https://github.com/nexu-io/open-design.git'
   PNPM_VERSION: '10.33.2'
-  OPEN_DESIGN_REF: 'open-design-v0.15.0'
+  OPEN_DESIGN_REF: 'open-design-v0.27.2'
   TARGET_DIR: '{{.TARGET_DIR | default "./build/open-design"}}'
   SOURCE_DIR: '{{.SOURCE_DIR | default "./build/open-design"}}'
   EXPORT_PATH: '{{.EXPORT_PATH | default "./open-design-sessions.tar.gz"}}'
