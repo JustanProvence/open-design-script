@@ -14,14 +14,6 @@ tasks:
     cmds:
       - task --list
 
-  all:
-    desc: "Run clone, build, export, and import tasks sequentially"
-    cmds:
-      - task: clone
-      - task: build
-      - task: export
-      - task: import
-
   install-pnpm:
     desc: "Install pnpm if it is unavailable"
     run: once
@@ -84,14 +76,18 @@ tasks:
     cmds:
       - |
         NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-        if [ ! -s "$NVM_DIR/nvm.sh" ]; then
-          echo "Error: nvm is required to use Open Design's project-local Node.js 24 runtime." >&2
+        NVM_SCRIPT="$NVM_DIR/nvm.sh"
+        for candidate in /opt/homebrew/opt/nvm/nvm.sh /usr/local/opt/nvm/nvm.sh /usr/share/nvm/nvm.sh; do
+          [ -s "$NVM_SCRIPT" ] || NVM_SCRIPT="$candidate"
+        done
+        if [ ! -s "$NVM_SCRIPT" ]; then
+          echo "Error: nvm is required. Set NVM_DIR to the directory containing nvm.sh." >&2
           exit 1
         fi
-        echo "[task check-runtime-prereqs] nvm is available at $NVM_DIR."
+        echo "[task check-runtime-prereqs] nvm is available at $NVM_SCRIPT."
 
   clone:
-    desc: "Clone open-design-v0.15.0 into TARGET_DIR"
+    desc: "Clone open-design-v0.27.2 into TARGET_DIR"
     deps: [check-prereqs]
     cmds:
       - |
@@ -123,11 +119,15 @@ tasks:
     cmds:
       - |
         NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-        if [ ! -s "$NVM_DIR/nvm.sh" ]; then
-          echo "Error: nvm is required to use Open Design's project-local Node.js 24 runtime." >&2
+        NVM_SCRIPT="$NVM_DIR/nvm.sh"
+        for candidate in /opt/homebrew/opt/nvm/nvm.sh /usr/local/opt/nvm/nvm.sh /usr/share/nvm/nvm.sh; do
+          [ -s "$NVM_SCRIPT" ] || NVM_SCRIPT="$candidate"
+        done
+        if [ ! -s "$NVM_SCRIPT" ]; then
+          echo "Error: nvm is required. Set NVM_DIR to the directory containing nvm.sh." >&2
           exit 1
         fi
-        . "$NVM_DIR/nvm.sh"
+        . "$NVM_SCRIPT"
         nvm install 24
         nvm use 24
         corepack enable
@@ -148,11 +148,15 @@ tasks:
     cmds:
       - |
         NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-        if [ ! -s "$NVM_DIR/nvm.sh" ]; then
-          echo "Error: nvm is required to use Open Design's project-local Node.js 24 runtime." >&2
+        NVM_SCRIPT="$NVM_DIR/nvm.sh"
+        for candidate in /opt/homebrew/opt/nvm/nvm.sh /usr/local/opt/nvm/nvm.sh /usr/share/nvm/nvm.sh; do
+          [ -s "$NVM_SCRIPT" ] || NVM_SCRIPT="$candidate"
+        done
+        if [ ! -s "$NVM_SCRIPT" ]; then
+          echo "Error: nvm is required. Set NVM_DIR to the directory containing nvm.sh." >&2
           exit 1
         fi
-        . "$NVM_DIR/nvm.sh"
+        . "$NVM_SCRIPT"
         nvm install 24
         nvm use 24
         corepack enable
