@@ -7,6 +7,7 @@ vars:
   TARGET_DIR: '{{.TARGET_DIR | default "./build/open-design"}}'
   SOURCE_DIR: '{{.SOURCE_DIR | default "./build/open-design"}}'
   EXPORT_PATH: '{{.EXPORT_PATH | default "./open-design-sessions.tar.gz"}}'
+  IMPORT_DIR: '{{.OPEN_DESIGN_IMPORT_DIR | default ""}}'
 
 tasks:
   default:
@@ -161,12 +162,56 @@ tasks:
         nvm use 24
         corepack enable
         echo "[task run] Starting open-design inside {{.TARGET_DIR}}..."
+        IMPORT_DIR='{{.IMPORT_DIR}}'
         if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-          corepack pnpm tools-dev {{.APP | default ""}} --web-port 40123 --daemon-port 40124
+          start_open_design() {
+            corepack pnpm tools-dev {{.APP | default ""}} --web-port 40123 --daemon-port 40124
+          }
         else
           echo "[task run] No display server detected (headless mode). Running daemon + web..."
-          corepack pnpm tools-dev run {{.APP | default "web"}} --web-port 40123 --daemon-port 40124
+          start_open_design() {
+            corepack pnpm tools-dev run {{.APP | default "web"}} --web-port 40123 --daemon-port 40124
+          }
         fi
+
+        if [ -z "$IMPORT_DIR" ]; then
+          start_open_design
+          exit $?
+        fi
+
+        if [ ! -d "$IMPORT_DIR" ]; then
+          echo "Error: OPEN_DESIGN_IMPORT_DIR must name an existing directory: $IMPORT_DIR" >&2
+          exit 1
+        fi
+
+        IMPORT_DIR=$(cd "$IMPORT_DIR" && pwd -P)
+        echo "[task run] Importing $IMPORT_DIR after the OpenDesign daemon is ready..."
+        start_open_design &
+        OPEN_DESIGN_PID=$!
+        cleanup() {
+          kill "$OPEN_DESIGN_PID" 2>/dev/null || true
+          wait "$OPEN_DESIGN_PID" 2>/dev/null || true
+        }
+        trap cleanup EXIT INT TERM
+
+        attempt=0
+        while [ "$attempt" -lt 60 ]; do
+          attempt=$((attempt + 1))
+          if corepack pnpm exec od project list --daemon-url http://127.0.0.1:40124 >/dev/null 2>&1; then
+            break
+          fi
+          if [ "$attempt" -eq 60 ]; then
+            echo "Error: OpenDesign daemon did not become ready on port 40124." >&2
+            exit 1
+          fi
+          sleep 1
+        done
+
+        if ! corepack pnpm exec od project import "$IMPORT_DIR" --daemon-url http://127.0.0.1:40124; then
+          echo "Error: OpenDesign could not import $IMPORT_DIR." >&2
+          exit 1
+        fi
+        wait "$OPEN_DESIGN_PID"
 
   export:
     desc: "Export sessions from local open-design instance to archive"

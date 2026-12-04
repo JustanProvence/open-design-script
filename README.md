@@ -38,6 +38,11 @@ Prior to running
     ```bash 
     export OD_DATA_DIR=/path/to/open-design-data/
     ```
+1. Optional: import an existing repository as an OpenDesign project when the
+   server starts. The path must name a directory accessible from this VM.
+    ```bash
+    export OPEN_DESIGN_IMPORT_DIR=/path/to/the/repository/Ramp
+    ```
 1. When running in VS Code forward ports before running for faster startup (see [port-forwarding](https://code.visualstudio.com/docs/debugtest/port-forwarding) for more information)
     1. In VS Code you should have a terminal open already.
     1. Next to 'TERMINAL' there should be a 'PORTS' tab. Select it
@@ -46,10 +51,10 @@ Prior to running
     1. You should see 'localhost:40123' in the 'Forwarded Address' for the 40123 port. 
 1. Go back to the terminal and run
     ```bash
-    task run 
+    task run
     ```
+   Leave `OPEN_DESIGN_IMPORT_DIR` unset to start OpenDesign without importing a
+   repository.
 1. Wait until you see `OpenDesign dev server ready`
 1. Open 'http://localhost:40123/' in your browser 
     1. You can 'Ctrl' + Click the 'Web:' value and it should take you to this address
-
-
