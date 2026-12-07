@@ -1,4 +1,4 @@
 tmp/
 build/
 *.tar.gz
-
+.env

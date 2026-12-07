@@ -8,6 +8,7 @@ vars:
   SOURCE_DIR: '{{.SOURCE_DIR | default "./build/open-design"}}'
   EXPORT_PATH: '{{.EXPORT_PATH | default "./open-design-sessions.tar.gz"}}'
   IMPORT_DIR: '{{.OPEN_DESIGN_IMPORT_DIR | default ""}}'
+  ROOT_DIR: '{{.TASKFILE_DIR}}'
 
 tasks:
   default:
@@ -148,6 +149,79 @@ tasks:
     dir: '{{.TARGET_DIR}}'
     cmds:
       - |
+        OD_DATA_DIR_ENV_SET=0
+        OPEN_DESIGN_IMPORT_DIR_ENV_SET=0
+        if [ "${OD_DATA_DIR+x}" = x ]; then
+          OD_DATA_DIR_ENV_SET=1
+        fi
+        if [ "${OPEN_DESIGN_IMPORT_DIR+x}" = x ]; then
+          OPEN_DESIGN_IMPORT_DIR_ENV_SET=1
+        fi
+
+        OD_DATA_DIR_SOURCE="${OD_DATA_DIR:+ENV}"
+        OPEN_DESIGN_IMPORT_DIR_SOURCE="${OPEN_DESIGN_IMPORT_DIR:+ENV}"
+        load_dotenv() {
+          dotenv_file="$1"
+          dotenv_source="$2"
+          [ -e "$dotenv_file" ] || return 0
+          if [ ! -r "$dotenv_file" ]; then
+            echo "Error: Unable to read $dotenv_file." >&2
+            exit 1
+          fi
+
+          while IFS= read -r dotenv_line || [ -n "$dotenv_line" ]; do
+            case "$dotenv_line" in
+              ''|'#'*) continue ;;
+              OD_DATA_DIR=*)
+                OD_DATA_DIR="${dotenv_line#*=}"
+                OD_DATA_DIR_SOURCE="$dotenv_source"
+                ;;
+              OPEN_DESIGN_IMPORT_DIR=*)
+                OPEN_DESIGN_IMPORT_DIR="${dotenv_line#*=}"
+                OPEN_DESIGN_IMPORT_DIR_SOURCE="$dotenv_source"
+                ;;
+              OD_DATA_DIR|OPEN_DESIGN_IMPORT_DIR)
+                echo "Error: $dotenv_file must use KEY=value syntax for $dotenv_line." >&2
+                exit 1
+                ;;
+              *=*) ;;
+              *)
+                echo "Error: Unsupported entry in $dotenv_file: $dotenv_line" >&2
+                echo "Use simple KEY=value entries, blank lines, or # comments." >&2
+                exit 1
+                ;;
+            esac
+          done < "$dotenv_file"
+        }
+
+        load_dotenv "$HOME/.env" '$HOME/.env'
+        load_dotenv '{{.ROOT_DIR}}/.env' 'repo/.env'
+
+        if [ "$OD_DATA_DIR_ENV_SET" -eq 1 ] && [ "$OD_DATA_DIR_SOURCE" != "ENV" ]; then
+          echo "Warning: OD_DATA_DIR from ENV is ignored; using $OD_DATA_DIR_SOURCE."
+        fi
+        if [ "$OPEN_DESIGN_IMPORT_DIR_ENV_SET" -eq 1 ] && [ "$OPEN_DESIGN_IMPORT_DIR_SOURCE" != "ENV" ]; then
+          echo "Warning: OPEN_DESIGN_IMPORT_DIR from ENV is ignored; using $OPEN_DESIGN_IMPORT_DIR_SOURCE."
+        fi
+
+        if [ -z "${OD_DATA_DIR:-}" ]; then
+          echo "Error: OD_DATA_DIR is required to run OpenDesign." >&2
+          echo "Set it in repo/.env, $HOME/.env, or the environment." >&2
+          exit 1
+        fi
+        if [ -z "${OD_DATA_DIR_SOURCE:-}" ]; then
+          OD_DATA_DIR_SOURCE="unset"
+        fi
+        if [ -z "${OPEN_DESIGN_IMPORT_DIR_SOURCE:-}" ]; then
+          OPEN_DESIGN_IMPORT_DIR_SOURCE="unset"
+        fi
+        echo "[task run] OD_DATA_DIR=$OD_DATA_DIR ($OD_DATA_DIR_SOURCE)"
+        if [ -n "${OPEN_DESIGN_IMPORT_DIR:-}" ]; then
+          echo "[task run] OPEN_DESIGN_IMPORT_DIR=$OPEN_DESIGN_IMPORT_DIR ($OPEN_DESIGN_IMPORT_DIR_SOURCE)"
+        else
+          echo "[task run] OPEN_DESIGN_IMPORT_DIR is unset. OpenDesign will start without importing an existing repository as a project."
+        fi
+
         NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
         NVM_SCRIPT="$NVM_DIR/nvm.sh"
         for candidate in /opt/homebrew/opt/nvm/nvm.sh /usr/local/opt/nvm/nvm.sh /usr/share/nvm/nvm.sh; do
@@ -162,7 +236,7 @@ tasks:
         nvm use 24
         corepack enable
         echo "[task run] Starting open-design inside {{.TARGET_DIR}}..."
-        IMPORT_DIR='{{.IMPORT_DIR}}'
+        IMPORT_DIR="$OPEN_DESIGN_IMPORT_DIR"
         if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
           start_open_design() {
             corepack pnpm tools-dev {{.APP | default ""}} --web-port 40123 --daemon-port 40124
