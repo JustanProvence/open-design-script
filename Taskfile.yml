@@ -215,6 +215,7 @@ tasks:
         if [ -z "${OPEN_DESIGN_IMPORT_DIR_SOURCE:-}" ]; then
           OPEN_DESIGN_IMPORT_DIR_SOURCE="unset"
         fi
+        export OD_DATA_DIR
         echo "[task run] OD_DATA_DIR=$OD_DATA_DIR ($OD_DATA_DIR_SOURCE)"
         if [ -n "${OPEN_DESIGN_IMPORT_DIR:-}" ]; then
           echo "[task run] OPEN_DESIGN_IMPORT_DIR=$OPEN_DESIGN_IMPORT_DIR ($OPEN_DESIGN_IMPORT_DIR_SOURCE)"
@@ -271,11 +272,17 @@ tasks:
         attempt=0
         while [ "$attempt" -lt 60 ]; do
           attempt=$((attempt + 1))
-          if corepack pnpm exec od project list --daemon-url http://127.0.0.1:40124 >/dev/null 2>&1; then
+          if ! kill -0 "$OPEN_DESIGN_PID" 2>/dev/null; then
+            wait "$OPEN_DESIGN_PID" || true
+            echo "Error: OpenDesign stopped before it became ready." >&2
+            exit 1
+          fi
+          if corepack pnpm exec od project list --daemon-url http://127.0.0.1:40124 >/dev/null 2>&1 \
+            && node -e 'fetch("http://127.0.0.1:40123/").then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))'; then
             break
           fi
           if [ "$attempt" -eq 60 ]; then
-            echo "Error: OpenDesign daemon did not become ready on port 40124." >&2
+            echo "Error: OpenDesign daemon and web server did not become ready on ports 40124 and 40123." >&2
             exit 1
           fi
           sleep 1
