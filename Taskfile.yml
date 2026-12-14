@@ -4,6 +4,8 @@ vars:
   REPO_URL: 'https://github.com/nexu-io/open-design.git'
   PNPM_VERSION: '10.33.2'
   OPEN_DESIGN_REF: 'open-design-v0.27.2'
+  OPENCODE_VERSION: '1.18.18'
+  OPENCODE_DIR: '{{.OPENCODE_DIR | default "./build/opencode"}}'
   TARGET_DIR: '{{.TARGET_DIR | default "./build/open-design"}}'
   SOURCE_DIR: '{{.SOURCE_DIR | default "./build/open-design"}}'
   EXPORT_PATH: '{{.EXPORT_PATH | default "./open-design-sessions.tar.gz"}}'
@@ -143,23 +145,105 @@ tasks:
         fi
         echo "[task build] Build completed successfully."
 
+  download-opencode:
+    desc: "Download OpenCode v1.18.18 into OPENCODE_DIR"
+    cmds:
+      - |
+        set -eu
+        target_dir="{{.OPENCODE_DIR}}/{{.OPENCODE_VERSION}}"
+        target_bin="$target_dir/opencode"
+        if [ -x "$target_bin" ]; then
+          installed_version=$("$target_bin" --version 2>/dev/null || true)
+          if [ "$installed_version" = "{{.OPENCODE_VERSION}}" ]; then
+            echo "[task download-opencode] OpenCode v{{.OPENCODE_VERSION}} is already available at $target_bin."
+            exit 0
+          fi
+          echo "Error: $target_bin exists but reports version '$installed_version'; expected {{.OPENCODE_VERSION}}." >&2
+          exit 1
+        fi
+        if [ -e "$target_dir" ]; then
+          echo "Error: OpenCode target directory already exists but does not contain an executable: $target_dir" >&2
+          exit 1
+        fi
+
+        os=$(uname -s)
+        arch=$(uname -m)
+        case "$os:$arch" in
+          Linux:x86_64)
+            asset="opencode-linux-x64.tar.gz"
+            sha256="0cddc222418b8553669905a8980c0cda7088f00da24d83d6ac76b01c9fdb2aaf"
+            ;;
+          Linux:aarch64|Linux:arm64)
+            asset="opencode-linux-arm64.tar.gz"
+            sha256="dcb1b5ec5687b43f87749560021f9203f3809e0ce5ae44ff9be8ae17083fe4ba"
+            ;;
+          Darwin:x86_64)
+            asset="opencode-darwin-x64.zip"
+            sha256="9581bd7683a7528456179fb11e3377d9ef568e10a935611a2c6722e349454d83"
+            ;;
+          Darwin:arm64)
+            asset="opencode-darwin-arm64.zip"
+            sha256="7d668bf26496fec8686d4e51ebb1ac2bd2e393f0c1620aa696c4c242a9e5806a"
+            ;;
+          *)
+            echo "Error: OpenCode v{{.OPENCODE_VERSION}} has no configured download for $os/$arch." >&2
+            exit 1
+            ;;
+        esac
+
+        parent_dir=$(dirname "$target_dir")
+        mkdir -p "$parent_dir"
+        temp_dir=$(mktemp -d "$parent_dir/.opencode-download.XXXXXX")
+        cleanup() {
+          rm -rf "$temp_dir"
+        }
+        trap cleanup EXIT
+        archive="$temp_dir/$asset"
+        echo "[task download-opencode] Downloading OpenCode v{{.OPENCODE_VERSION}} for $os/$arch..."
+        curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/opencode/releases/download/v{{.OPENCODE_VERSION}}/$asset"
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
+        else
+          actual_sha256=$(shasum -a 256 "$archive" | awk '{print $1}')
+          if [ "$actual_sha256" != "$sha256" ]; then
+            echo "Error: OpenCode archive checksum mismatch." >&2
+            exit 1
+          fi
+        fi
+        mkdir "$target_dir"
+        case "$asset" in
+          *.tar.gz) tar -xzf "$archive" -C "$target_dir" ;;
+          *.zip) unzip -q "$archive" -d "$target_dir" ;;
+        esac
+        if [ ! -x "$target_bin" ] || [ "$("$target_bin" --version 2>/dev/null || true)" != "{{.OPENCODE_VERSION}}" ]; then
+          echo "Error: Downloaded OpenCode v{{.OPENCODE_VERSION}} did not install correctly." >&2
+          rm -rf "$target_dir"
+          exit 1
+        fi
+        echo "[task download-opencode] OpenCode v{{.OPENCODE_VERSION}} is available at $target_bin."
+
   run:
     desc: "Run open-design inside TARGET_DIR"
-    deps: [check-runtime-prereqs]
+    deps: [check-runtime-prereqs, download-opencode]
     dir: '{{.TARGET_DIR}}'
     cmds:
       - |
         OD_DATA_DIR_ENV_SET=0
         OPEN_DESIGN_IMPORT_DIR_ENV_SET=0
+        OPENCODE_BIN_ENV_SET=0
         if [ "${OD_DATA_DIR+x}" = x ]; then
           OD_DATA_DIR_ENV_SET=1
         fi
         if [ "${OPEN_DESIGN_IMPORT_DIR+x}" = x ]; then
           OPEN_DESIGN_IMPORT_DIR_ENV_SET=1
         fi
+        if [ "${OPENCODE_BIN+x}" = x ]; then
+          OPENCODE_BIN_ENV_SET=1
+        fi
 
         OD_DATA_DIR_SOURCE="${OD_DATA_DIR:+ENV}"
         OPEN_DESIGN_IMPORT_DIR_SOURCE="${OPEN_DESIGN_IMPORT_DIR:+ENV}"
+        OPENCODE_BIN_SOURCE="${OPENCODE_BIN:+ENV}"
         load_dotenv() {
           dotenv_file="$1"
           dotenv_source="$2"
@@ -180,7 +264,11 @@ tasks:
                 OPEN_DESIGN_IMPORT_DIR="${dotenv_line#*=}"
                 OPEN_DESIGN_IMPORT_DIR_SOURCE="$dotenv_source"
                 ;;
-              OD_DATA_DIR|OPEN_DESIGN_IMPORT_DIR)
+              OPENCODE_BIN=*)
+                OPENCODE_BIN="${dotenv_line#*=}"
+                OPENCODE_BIN_SOURCE="$dotenv_source"
+                ;;
+              OD_DATA_DIR|OPEN_DESIGN_IMPORT_DIR|OPENCODE_BIN)
                 echo "Error: $dotenv_file must use KEY=value syntax for $dotenv_line." >&2
                 exit 1
                 ;;
@@ -196,12 +284,19 @@ tasks:
 
         load_dotenv "$HOME/.env" '$HOME/.env'
         load_dotenv '{{.ROOT_DIR}}/.env' 'repo/.env'
+        if [ -z "${OPENCODE_BIN:-}" ]; then
+          OPENCODE_BIN="{{.ROOT_DIR}}/{{.OPENCODE_DIR}}/{{.OPENCODE_VERSION}}/opencode"
+          OPENCODE_BIN_SOURCE="default"
+        fi
 
         if [ "$OD_DATA_DIR_ENV_SET" -eq 1 ] && [ "$OD_DATA_DIR_SOURCE" != "ENV" ]; then
           echo "Warning: OD_DATA_DIR from ENV is ignored; using $OD_DATA_DIR_SOURCE."
         fi
         if [ "$OPEN_DESIGN_IMPORT_DIR_ENV_SET" -eq 1 ] && [ "$OPEN_DESIGN_IMPORT_DIR_SOURCE" != "ENV" ]; then
           echo "Warning: OPEN_DESIGN_IMPORT_DIR from ENV is ignored; using $OPEN_DESIGN_IMPORT_DIR_SOURCE."
+        fi
+        if [ "$OPENCODE_BIN_ENV_SET" -eq 1 ] && [ "$OPENCODE_BIN_SOURCE" != "ENV" ]; then
+          echo "Warning: OPENCODE_BIN from ENV is ignored; using $OPENCODE_BIN_SOURCE."
         fi
 
         if [ -z "${OD_DATA_DIR:-}" ]; then
@@ -215,12 +310,24 @@ tasks:
         if [ -z "${OPEN_DESIGN_IMPORT_DIR_SOURCE:-}" ]; then
           OPEN_DESIGN_IMPORT_DIR_SOURCE="unset"
         fi
-        export OD_DATA_DIR
+        if [ -z "${OPENCODE_BIN_SOURCE:-}" ]; then
+          OPENCODE_BIN_SOURCE="unset"
+        fi
+        if [ -n "${OPENCODE_BIN:-}" ] && [ ! -x "$OPENCODE_BIN" ]; then
+          echo "Error: OPENCODE_BIN must name an executable file: $OPENCODE_BIN" >&2
+          exit 1
+        fi
+        export OD_DATA_DIR OPENCODE_BIN
         echo "[task run] OD_DATA_DIR=$OD_DATA_DIR ($OD_DATA_DIR_SOURCE)"
         if [ -n "${OPEN_DESIGN_IMPORT_DIR:-}" ]; then
           echo "[task run] OPEN_DESIGN_IMPORT_DIR=$OPEN_DESIGN_IMPORT_DIR ($OPEN_DESIGN_IMPORT_DIR_SOURCE)"
         else
           echo "[task run] OPEN_DESIGN_IMPORT_DIR is unset. OpenDesign will start without importing an existing repository as a project."
+        fi
+        if [ -n "${OPENCODE_BIN:-}" ]; then
+          echo "[task run] OPENCODE_BIN=$OPENCODE_BIN ($OPENCODE_BIN_SOURCE)"
+        else
+          echo "[task run] OPENCODE_BIN is unset. OpenDesign will discover opencode from PATH."
         fi
 
         NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
